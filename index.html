@@ -30,7 +30,7 @@
 <div id="info">Your video stays on your device.</div>
 <script type="module">
 import { FilesetResolver, FaceLandmarker, HandLandmarker }
-  from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22/vision_bundle.mjs";
+  from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/vision_bundle.mjs";
 
 // Tune these if a meme triggers too easily or not at all (scores go from 0 to 1)
 const BIG_MOUTH = 0.55, SMALL_MOUTH = 0.15, SMILE = 0.45;
@@ -43,7 +43,7 @@ let faces, hands, last = null, count = 0, shown = null;
 
 async function load() {
   const files = await FilesetResolver.forVisionTasks(
-    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22/wasm");
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm");
   const model = n => ({ modelAssetPath: `${MODELS}/${n}/${n}/float16/1/${n}.task` });
   faces = await FaceLandmarker.createFromOptions(files, {
     baseOptions: model("face_landmarker"), runningMode: "VIDEO", outputFaceBlendshapes: true });
