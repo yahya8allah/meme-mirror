@@ -29,10 +29,9 @@
   <div class="box"><span id="hint">Make a gesture</span><img id="meme" alt="Your meme" hidden></div>
 </main>
 <button id="start">Start camera</button>
-<button id="mode">Put meme on my face</button>
 <div id="info">Your video stays on your device.</div>
 <script type="module">
-import { FilesetResolver, FaceLandmarker, HandLandmarker }
+import { FilesetResolver, FaceLandmarker, HandLandmarker, PoseLandmarker }
   from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/vision_bundle.mjs";
 
 // Tune these if a meme triggers too easily or not at all (scores go from 0 to 1)
@@ -42,16 +41,18 @@ const EYES_CLOSED = 0.40, EYES_UP = 0.35, HEAD_TILT = 10;
 const $ = id => document.getElementById(id);
 const video = $("video");
 const MODELS = "https://storage.googleapis.com/mediapipe-models";
-let faces, hands, last = null, count = 0, shown = null, head = null, onFace = false;
+let faces, hands, last = null, count = 0, shown = null, body = null, poses;
 
 async function load() {
   const files = await FilesetResolver.forVisionTasks(
     "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm");
-  const model = n => ({ modelAssetPath: `${MODELS}/${n}/${n}/float16/1/${n}.task` });
+  const model = (n, file = n) => ({ modelAssetPath: `${MODELS}/${n}/${file}/float16/1/${file}.task` });
   faces = await FaceLandmarker.createFromOptions(files, {
     baseOptions: model("face_landmarker"), runningMode: "VIDEO", outputFaceBlendshapes: true });
   hands = await HandLandmarker.createFromOptions(files, {
     baseOptions: model("hand_landmarker"), runningMode: "VIDEO", numHands: 2 });
+  poses = await PoseLandmarker.createFromOptions(files, {
+    baseOptions: model("pose_landmarker", "pose_landmarker_lite"), runningMode: "VIDEO" });
 }
 
 function detect() {
@@ -62,15 +63,24 @@ function detect() {
 
   const s = {};
   let tilt = 0;
-  head = null;
+  // Upper body: 0 = nose, 11 and 12 = shoulders
+  body = null;
+  const pose = poses.detectForVideo(video, now).landmarks[0];
+  if (pose) {
+    const [a, b] = [pose[11], pose[12]].sort((a, b) => a.x - b.x);
+    body = {
+      x: (a.x + b.x) / 2,
+      y: (pose[0].y + (a.y + b.y) / 2) / 2,
+      width: b.x - a.x,
+      angle: Math.atan2((b.y - a.y) * h, (b.x - a.x) * w) * 180 / Math.PI
+    };
+  }
   if (face.faceBlendshapes.length) {
     for (const c of face.faceBlendshapes[0].categories) s[c.categoryName] = c.score;
     const p = face.faceLandmarks[0];
     const [l, r] = [p[33], p[263]].sort((a, b) => a.x - b.x);
     const angle = Math.atan2((r.y - l.y) * h, (r.x - l.x) * w) * 180 / Math.PI;
     tilt = Math.abs(angle);
-    // 10 = forehead, 1 = nose, 234 and 454 = sides of the face
-    head = { top: p[10], nose: p[1], width: Math.abs(p[454].x - p[234].x), angle };
   }
   const avg = n => ((s[n + "Left"] || 0) + (s[n + "Right"] || 0)) / 2;
   const jaw = s.jawOpen || 0;
@@ -101,19 +111,15 @@ function detect() {
   return meme;
 }
 
-// Move the meme so it follows the head (x and angle are flipped like the video)
+// Move the meme so it follows your upper body (flipped like the video)
 function follow() {
   const o = $("overlay");
-  o.hidden = !(shown && head);
+  o.hidden = !(shown && body);
   if (o.hidden) return;
-  const point = onFace ? head.nose : head.top;
-  o.style.width = head.width * (onFace ? 160 : 130) + "%";
-  let y = point.y;
-  // Keep the meme inside the picture when your head is near the top
-  if (!onFace) y = Math.max(y, o.offsetHeight / $("cam").clientHeight);
-  o.style.left = (1 - point.x) * 100 + "%";
-  o.style.top = y * 100 + "%";
-  o.style.transform = `translate(-50%, ${onFace ? -50 : -100}%) rotate(${-head.angle}deg)`;
+  o.style.width = body.width * 120 + "%";  // meme size: change 120 to resize
+  o.style.left = (1 - body.x) * 100 + "%";
+  o.style.top = body.y * 100 + "%";
+  o.style.transform = `translate(-50%, -50%) rotate(${-body.angle}deg)`;
 }
 
 function loop() {
@@ -130,11 +136,6 @@ function loop() {
   follow();
   setTimeout(loop, 30);
 }
-
-$("mode").onclick = () => {
-  onFace = !onFace;
-  $("mode").textContent = onFace ? "Put meme above my head" : "Put meme on my face";
-};
 
 $("start").onclick = async () => {
   $("start").disabled = true;
