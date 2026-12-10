@@ -14,6 +14,8 @@
          display:grid; place-items:center; overflow:hidden; }
   video { width:100%; height:100%; object-fit:contain; transform:scaleX(-1); }
   img { width:100%; height:100%; object-fit:contain; }
+  #cam { position:relative; align-self:flex-start; }
+  #overlay { position:absolute; height:auto; pointer-events:none; transition:left .08s, top .08s, width .08s; }
   [hidden] { display:none; }
   button { font:inherit; font-size:1.5rem; margin:20px; padding:6px 32px; border:0;
            background:#ffd23f; color:#111a52; cursor:pointer; }
@@ -23,10 +25,11 @@
 <body>
 <h1>Meme mirror</h1>
 <main>
-  <div class="box"><video id="video" autoplay muted playsinline></video></div>
+  <div class="box" id="cam"><video id="video" autoplay muted playsinline></video><img id="overlay" alt="" hidden></div>
   <div class="box"><span id="hint">Make a gesture</span><img id="meme" alt="Your meme" hidden></div>
 </main>
 <button id="start">Start camera</button>
+<button id="mode">Put meme on my face</button>
 <div id="info">Your video stays on your device.</div>
 <script type="module">
 import { FilesetResolver, FaceLandmarker, HandLandmarker }
@@ -39,7 +42,7 @@ const EYES_CLOSED = 0.40, EYES_UP = 0.35, HEAD_TILT = 10;
 const $ = id => document.getElementById(id);
 const video = $("video");
 const MODELS = "https://storage.googleapis.com/mediapipe-models";
-let faces, hands, last = null, count = 0, shown = null;
+let faces, hands, last = null, count = 0, shown = null, head = null, onFace = false;
 
 async function load() {
   const files = await FilesetResolver.forVisionTasks(
@@ -59,11 +62,15 @@ function detect() {
 
   const s = {};
   let tilt = 0;
+  head = null;
   if (face.faceBlendshapes.length) {
     for (const c of face.faceBlendshapes[0].categories) s[c.categoryName] = c.score;
     const p = face.faceLandmarks[0];
     const [l, r] = [p[33], p[263]].sort((a, b) => a.x - b.x);
-    tilt = Math.abs(Math.atan2((r.y - l.y) * h, (r.x - l.x) * w) * 180 / Math.PI);
+    const angle = Math.atan2((r.y - l.y) * h, (r.x - l.x) * w) * 180 / Math.PI;
+    tilt = Math.abs(angle);
+    // 10 = forehead, 1 = nose, 234 and 454 = sides of the face
+    head = { top: p[10], nose: p[1], width: Math.abs(p[454].x - p[234].x), angle };
   }
   const avg = n => ((s[n + "Left"] || 0) + (s[n + "Right"] || 0)) / 2;
   const jaw = s.jawOpen || 0;
@@ -94,19 +101,40 @@ function detect() {
   return meme;
 }
 
+// Move the meme so it follows the head (x and angle are flipped like the video)
+function follow() {
+  const o = $("overlay");
+  o.hidden = !(shown && head);
+  if (o.hidden) return;
+  const point = onFace ? head.nose : head.top;
+  o.style.width = head.width * (onFace ? 160 : 130) + "%";
+  let y = point.y;
+  // Keep the meme inside the picture when your head is near the top
+  if (!onFace) y = Math.max(y, o.offsetHeight / $("cam").clientHeight);
+  o.style.left = (1 - point.x) * 100 + "%";
+  o.style.top = y * 100 + "%";
+  o.style.transform = `translate(-50%, ${onFace ? -50 : -100}%) rotate(${-head.angle}deg)`;
+}
+
 function loop() {
   const meme = detect();
   count = meme === last ? count + 1 : 1;
   last = meme;
   // Wait for 3 identical results in a row to avoid flickering
-  if (count >= 3 && meme !== shown) {
+  if (count >= 5 && meme !== shown) {
     shown = meme;
     $("meme").hidden = !shown;
     $("hint").hidden = !!shown;
-    if (shown) $("meme").src = "memes/" + shown;
+    if (shown) $("meme").src = $("overlay").src = "memes/" + shown;
   }
-  setTimeout(loop, 100);
+  follow();
+  setTimeout(loop, 30);
 }
+
+$("mode").onclick = () => {
+  onFace = !onFace;
+  $("mode").textContent = onFace ? "Put meme above my head" : "Put meme on my face";
+};
 
 $("start").onclick = async () => {
   $("start").disabled = true;
@@ -114,6 +142,7 @@ $("start").onclick = async () => {
   try {
     video.srcObject = await navigator.mediaDevices.getUserMedia({ video: true });
     await video.play();
+    $("cam").style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
     await load();
     $("start").hidden = true;
     loop();
