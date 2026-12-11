@@ -75,10 +75,14 @@ function detect() {
   const jaw = s.jawOpen || 0;
   const smile = avg("mouthSmile"), blink = avg("eyeBlink"), up = avg("eyeLookUp");
 
-  let openHands = 0, pointing = false, middle = false;
+  let openHands = 0, pointing = false, middle = false, threes = 0;
   for (const p of found) {
     // Index, middle, ring, pinky: is each finger straight?
     const f = [8, 12, 16, 20].map(t => dist(p[t], p[0]) > dist(p[t - 2], p[0]) * 1.15);
+    // Three fingers: index+middle+ring, or thumb+index+middle
+    const thumb = dist(p[4], p[17]) > dist(p[2], p[17]) * 1.2;
+    const three = f[0] && f[1] && !f[3] && (f[2] || thumb);
+    if (three && p[12].y < p[0].y) threes++;
     if (f.every(Boolean) && p[12].y < p[0].y) openHands++;
     if (f[0] && !f[1] && !f[2] && !f[3] && p[8].y < p[0].y) pointing = true;
     if (!f[0] && f[1] && !f[2] && !f[3] && p[12].y < p[0].y) middle = true;
@@ -88,6 +92,7 @@ function detect() {
   // Order matters: the most specific gestures are checked first
   let meme = null;
   if (middle) meme = "mr-bean-fuck-you.gif";
+  else if (threes === 2) meme = "ysf_yvl.png";
   else if (openHands === 2 && gap > 0.30) meme = "absolute.jpeg";
   else if (gap !== null && gap < 0.30 && blink > EYES_CLOSED &&
            (smile > SMILE || jaw > SMALL_MOUTH)) meme = "bravo.jpeg";
